@@ -2,10 +2,35 @@ import Foundation
 
 // Persistence records deliberately exclude the orbital object graph.
 struct SubsectorDocument: Codable {
+    static let currentVersion = 1
+    var formatVersion: Int
+    var name: String
     var subsector: [PlanetRecord]
 
-    init(planets: [Planet]) {
+    enum CodingKeys: String, CodingKey {
+        case formatVersion, name, subsector
+    }
+
+    init(name: String, planets: [Planet]) {
+        formatVersion = Self.currentVersion
+        self.name = name
         subsector = planets.map(PlanetRecord.init)
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        if fields.contains(.formatVersion) {
+            let version = try fields.decode(Int.self, forKey: .formatVersion)
+            guard version == Self.currentVersion else {
+                throw SubsectorImportError.unsupportedVersion(version)
+            }
+            name = try fields.decode(String.self, forKey: .name)
+        } else {
+            // Unversioned documents did not require a subsector name.
+            name = try fields.decodeIfPresent(String.self, forKey: .name) ?? ""
+        }
+        formatVersion = Self.currentVersion
+        subsector = try fields.decode([PlanetRecord].self, forKey: .subsector)
     }
 
     func encoded() throws -> Data {
