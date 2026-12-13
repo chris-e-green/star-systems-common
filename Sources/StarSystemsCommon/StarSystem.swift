@@ -190,15 +190,10 @@ public class StarSystem: CustomStringConvertible {
 
             mainWorld = newWorld
 
-            // move coordinates to star system level.
+            // Copy map metadata without clearing it on the shared main world.
             coordinateX = mainWorld!.coordinateX
             coordinateY = mainWorld!.coordinateY
-            mainWorld!.coordinateY = 0
-            mainWorld!.coordinateX = 0
-
-            // move gas giant value to star system level.
             gasGiants = mainWorld!.gasGiant
-            mainWorld!.gasGiant = false
         }
 
         repeat {
