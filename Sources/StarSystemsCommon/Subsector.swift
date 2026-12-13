@@ -114,6 +114,10 @@ public class Subsector: CustomStringConvertible {
     
     public func populateStarSystems() {
         for planet in planets {
+            // Preserve existing systems, comparing object identity rather than UWP.
+            guard !starSystems.contains(where: { $0.mainWorld === planet }) else {
+                continue
+            }
             let starSystem = StarSystem(newWorld: planet)
             starSystem.subsectorName = name
             starSystems.append(starSystem)
