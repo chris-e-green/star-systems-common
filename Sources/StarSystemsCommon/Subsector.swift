@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import CoreFoundation
 
 public enum SubsectorImportError: LocalizedError {
     case unreadableFile(path: String, underlying: Error)
@@ -67,31 +66,12 @@ public class Subsector: CustomStringConvertible {
     }
     
     var json: String {
-        let records: [[String: Any]] = planets.map { planet in
-            [
-                JsonLabels.name.rawValue: planet.name,
-                JsonLabels.coords.rawValue: ["x": planet.coordinateX, "y": planet.coordinateY],
-                JsonLabels.starport.rawValue: planet.starport,
-                JsonLabels.size.rawValue: planet.size,
-                JsonLabels.atm.rawValue: planet.atmosphere,
-                JsonLabels.hyd.rawValue: planet.hydrographics,
-                JsonLabels.pop.rawValue: planet.population,
-                JsonLabels.gov.rawValue: planet.government,
-                JsonLabels.law.rawValue: planet.lawLevel,
-                JsonLabels.tech.rawValue: planet.technologicalLevel,
-                JsonLabels.naval.rawValue: planet.bases.contains(.navalBase),
-                JsonLabels.scout.rawValue: planet.bases.contains(.scoutBase),
-                JsonLabels.gas.rawValue: planet.gasGiant,
-                JsonLabels.trade.rawValue: planet.shortTradeClassifications,
-                JsonLabels.fac.rawValue: planet.facilitiesStr
-            ]
+        do {
+            return String(decoding: try SubsectorDocument(planets: planets).encoded(), as: UTF8.self)
+        } catch {
+            // Preserve the legacy non-throwing representation.
+            preconditionFailure("Cannot encode subsector: \(error)")
         }
-        // All values above are JSON-compatible Foundation types.
-        let data = try! JSONSerialization.data(
-            withJSONObject: [JsonLabels.subsector.rawValue: records],
-            options: [.prettyPrinted, .sortedKeys]
-        )
-        return String(decoding: data, as: UTF8.self)
     }
     var json2: String {
         var jsonText: String = "{\n\"\(JsonLabels.subsector)\": [\n"
@@ -151,7 +131,9 @@ public class Subsector: CustomStringConvertible {
         do {
             let expandedFilename = NSString(string: filename).expandingTildeInPath
             print("Writing JSON to \(expandedFilename)")
-            try json.write(toFile: expandedFilename, atomically: true, encoding: String.Encoding.utf8)
+            try SubsectorDocument(planets: planets).encoded().write(
+                to: URL(fileURLWithPath: expandedFilename), options: .atomic
+            )
         } catch {
             print("EXCEPTION: \(error) writing JSON file.")
         }
@@ -180,61 +162,8 @@ public class Subsector: CustomStringConvertible {
         } catch {
             throw SubsectorImportError.unreadableFile(path: path, underlying: error)
         }
-        let object: Any
-        do {
-            object = try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw SubsectorImportError.invalidJSON(underlying: error)
-        }
-        guard let root = object as? [String: Any],
-              let worlds = root[JsonLabels.subsector.rawValue] as? [[String: Any]] else {
-            throw SubsectorImportError.invalidStructure
-        }
-        var restored: [Planet] = []
-        for (index, world) in worlds.enumerated() {
-            func invalid(_ field: String, _ expected: String) -> SubsectorImportError {
-                .invalidField(world: index + 1, field: field, expected: expected)
-            }
-            func integer(_ value: Any?) -> Int? {
-                guard let number = value as? NSNumber,
-                      CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-                return number as? Int
-            }
-            for field in ["name", "starport"] {
-                guard world[field] is String else { throw invalid(field, "a string") }
-            }
-            for field in ["atm", "hyd", "pop", "gov", "law", "tech"] {
-                guard let value = world[field] as? String,
-                      value.count == 1, Int(value, radix: 16) != nil else {
-                    throw invalid(field, "a hexadecimal digit")
-                }
-            }
-            if let size = world["size"] as? String {
-                guard size == "S" || size == "R" ||
-                      (size.count == 1 && Int(size, radix: 16) != nil) else {
-                    throw invalid("size", "a hexadecimal digit, S or R")
-                }
-            } else {
-                guard let size = integer(world["size"]), (-2...15).contains(size) else {
-                    throw invalid("size", "a size string or legacy integer")
-                }
-            }
-            for field in ["naval", "scout", "gas"] {
-                guard let value = world[field] as? NSNumber,
-                      CFGetTypeID(value) == CFBooleanGetTypeID() else {
-                    throw invalid(field, "a Boolean")
-                }
-            }
-            guard let coords = world["coords"] as? [String: Any],
-                  let x = integer(coords["x"]), (1...8).contains(x),
-                  let y = integer(coords["y"]), (1...10).contains(y) else {
-                throw invalid("coords", "integer x (1...8) and y (1...10)")
-            }
-            var normalized = world
-            normalized["coords"] = ["x": x, "y": y]
-            restored.append(Planet(fromJSON: normalized as [String: AnyObject]))
-        }
-        planets = restored
+        let document = try SubsectorDocument.decode(data)
+        planets = document.subsector.map { $0.makePlanet() }
     }
 
     public init(jsonFilename: String) {
