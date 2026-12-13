@@ -46,18 +46,31 @@ public class Subsector: CustomStringConvertible {
     }
     
     var json: String {
-        var jsonTemp: String = "{\n\"\(JsonLabels.subsector)\": "
-        jsonTemp += "[\n"
-        for (planetIndex, planet) in planets.enumerated() {
-            jsonTemp += planet.json
-            if planetIndex < planets.count - 1 {
-                jsonTemp += ",\n"
-            } else {
-                jsonTemp += "\n"
-            }
+        let records: [[String: Any]] = planets.map { planet in
+            [
+                JsonLabels.name.rawValue: planet.name,
+                JsonLabels.coords.rawValue: ["x": planet.coordinateX, "y": planet.coordinateY],
+                JsonLabels.starport.rawValue: planet.starport,
+                JsonLabels.size.rawValue: planet.size,
+                JsonLabels.atm.rawValue: planet.atmosphere,
+                JsonLabels.hyd.rawValue: planet.hydrographics,
+                JsonLabels.pop.rawValue: planet.population,
+                JsonLabels.gov.rawValue: planet.government,
+                JsonLabels.law.rawValue: planet.lawLevel,
+                JsonLabels.tech.rawValue: planet.technologicalLevel,
+                JsonLabels.naval.rawValue: planet.bases.contains(.navalBase),
+                JsonLabels.scout.rawValue: planet.bases.contains(.scoutBase),
+                JsonLabels.gas.rawValue: planet.gasGiant,
+                JsonLabels.trade.rawValue: planet.shortTradeClassifications,
+                JsonLabels.fac.rawValue: planet.facilitiesStr
+            ]
         }
-        jsonTemp += "]\n}\n"
-        return jsonTemp
+        // All values above are JSON-compatible Foundation types.
+        let data = try! JSONSerialization.data(
+            withJSONObject: [JsonLabels.subsector.rawValue: records],
+            options: [.prettyPrinted, .sortedKeys]
+        )
+        return String(decoding: data, as: UTF8.self)
     }
     var json2: String {
         var jsonText: String = "{\n\"\(JsonLabels.subsector)\": [\n"
