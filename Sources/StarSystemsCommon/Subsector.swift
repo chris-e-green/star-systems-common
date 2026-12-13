@@ -10,6 +10,27 @@
 //
 
 import Foundation
+import CoreFoundation
+
+public enum SubsectorImportError: LocalizedError {
+    case unreadableFile(path: String, underlying: Error)
+    case invalidJSON(underlying: Error)
+    case invalidStructure
+    case invalidField(world: Int, field: String, expected: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .unreadableFile(path, underlying):
+            return "Cannot read \(path): \(underlying.localizedDescription)"
+        case let .invalidJSON(underlying):
+            return "Invalid JSON: \(underlying.localizedDescription)"
+        case .invalidStructure:
+            return "Expected a subsector array of world objects."
+        case let .invalidField(world, field, expected):
+            return "World \(world): field \(field) must be \(expected)."
+        }
+    }
+}
 
 public class Subsector: CustomStringConvertible {
     var planets = [Planet]()
@@ -151,20 +172,77 @@ public class Subsector: CustomStringConvertible {
         parser.parse()
     }
     
-    public init(jsonFilename: String) {
+    public init(validatingJSONFile filename: String) throws {
+        let path = NSString(string: filename).expandingTildeInPath
+        let data: Data
         do {
-            let jsonStream = InputStream(fileAtPath: jsonFilename)
-            jsonStream?.open()
-            if let jsonData = try JSONSerialization.jsonObject(with: jsonStream!, options: JSONSerialization.ReadingOptions()) as? [String: AnyObject] {
-                if let jsonSubsector = jsonData["\(JsonLabels.subsector)"] as? [[String: AnyObject]] {
-                    for jsonPlanet in jsonSubsector {
-                        planets.append(Planet(fromJSON: jsonPlanet))
-                    }
+            data = try Data(contentsOf: URL(fileURLWithPath: path))
+        } catch {
+            throw SubsectorImportError.unreadableFile(path: path, underlying: error)
+        }
+        let object: Any
+        do {
+            object = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw SubsectorImportError.invalidJSON(underlying: error)
+        }
+        guard let root = object as? [String: Any],
+              let worlds = root[JsonLabels.subsector.rawValue] as? [[String: Any]] else {
+            throw SubsectorImportError.invalidStructure
+        }
+        var restored: [Planet] = []
+        for (index, world) in worlds.enumerated() {
+            func invalid(_ field: String, _ expected: String) -> SubsectorImportError {
+                .invalidField(world: index + 1, field: field, expected: expected)
+            }
+            func integer(_ value: Any?) -> Int? {
+                guard let number = value as? NSNumber,
+                      CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+                return number as? Int
+            }
+            for field in ["name", "starport"] {
+                guard world[field] is String else { throw invalid(field, "a string") }
+            }
+            for field in ["atm", "hyd", "pop", "gov", "law", "tech"] {
+                guard let value = world[field] as? String,
+                      value.count == 1, Int(value, radix: 16) != nil else {
+                    throw invalid(field, "a hexadecimal digit")
                 }
             }
-            jsonStream?.close()
+            if let size = world["size"] as? String {
+                guard size == "S" || size == "R" ||
+                      (size.count == 1 && Int(size, radix: 16) != nil) else {
+                    throw invalid("size", "a hexadecimal digit, S or R")
+                }
+            } else {
+                guard let size = integer(world["size"]), (-2...15).contains(size) else {
+                    throw invalid("size", "a size string or legacy integer")
+                }
+            }
+            for field in ["naval", "scout", "gas"] {
+                guard let value = world[field] as? NSNumber,
+                      CFGetTypeID(value) == CFBooleanGetTypeID() else {
+                    throw invalid(field, "a Boolean")
+                }
+            }
+            guard let coords = world["coords"] as? [String: Any],
+                  let x = integer(coords["x"]), (1...8).contains(x),
+                  let y = integer(coords["y"]), (1...10).contains(y) else {
+                throw invalid("coords", "integer x (1...8) and y (1...10)")
+            }
+            var normalized = world
+            normalized["coords"] = ["x": x, "y": y]
+            restored.append(Planet(fromJSON: normalized as [String: AnyObject]))
+        }
+        planets = restored
+    }
+
+    public init(jsonFilename: String) {
+        do {
+            let imported = try Subsector(validatingJSONFile: jsonFilename)
+            planets = imported.planets
         } catch {
-            print("Error parsing JSON data \(error)")
+            print("Error parsing JSON data \(error.localizedDescription)")
         }
     }
 
