@@ -114,4 +114,78 @@ final class SubsectorJSONTests: XCTestCase {
             XCTAssertEqual(actual.gasGiant, expected.gasGiant, context)
         }
     }
+
+    private func withJSONFile(_ json: String, _ body: (String) throws -> Void) throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        try json.write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try body(file.path)
+    }
+
+    func testMissingFileThrows() {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).path
+        XCTAssertThrowsError(try Subsector(validatingJSONFile: path)) { error in
+            guard case SubsectorImportError.unreadableFile = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+
+    func testMalformedJSONThrows() throws {
+        try withJSONFile("{") { path in
+            XCTAssertThrowsError(try Subsector(validatingJSONFile: path)) { error in
+                guard case SubsectorImportError.invalidJSON = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+            }
+        }
+    }
+
+    func testMissingSubsectorArrayThrows() throws {
+        try withJSONFile("{}") { path in
+            XCTAssertThrowsError(try Subsector(validatingJSONFile: path)) { error in
+                guard case SubsectorImportError.invalidStructure = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+            }
+        }
+    }
+
+    func testValidEmptyImport() throws {
+        try withJSONFile("{\"subsector\":[]}") { path in
+            XCTAssertTrue(try Subsector(validatingJSONFile: path).planets.isEmpty)
+        }
+    }
+
+    func testInvalidWorldFieldsThrow() throws {
+        let valid: [String: Any] = [
+            "name": "Azeho", "starport": "C", "size": "5",
+            "atm": "7", "hyd": "A", "pop": "6", "gov": "5",
+            "law": "5", "tech": "B", "naval": false, "scout": true,
+            "gas": true, "coords": ["x": 1, "y": 1]
+        ]
+        let invalidValues: [(String, Any?)] = [
+            ("name", nil), ("tech", 11), ("hyd", "Z"),
+            ("naval", 1), ("gas", nil), ("size", true),
+            ("coords", ["x": 9, "y": 1]),
+            ("coords", ["x": true, "y": 1] as [String: Any]),
+            ("coords", ["x": 1])
+        ]
+        for (field, value) in invalidValues {
+            var invalid = valid
+            invalid[field] = value
+            let data = try JSONSerialization.data(withJSONObject: ["subsector": [valid, invalid]])
+            try withJSONFile(String(decoding: data, as: UTF8.self)) { path in
+                XCTAssertThrowsError(try Subsector(validatingJSONFile: path)) { error in
+                    guard case let SubsectorImportError.invalidField(world, actual, _) = error else {
+                        return XCTFail("Unexpected error: \(error)")
+                    }
+                    XCTAssertEqual(world, 2)
+                    XCTAssertEqual(actual, field)
+                }
+            }
+        }
+    }
 }
