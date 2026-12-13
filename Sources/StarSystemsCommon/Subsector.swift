@@ -15,6 +15,7 @@ public enum SubsectorImportError: LocalizedError {
     case unreadableFile(path: String, underlying: Error)
     case invalidJSON(underlying: Error)
     case invalidStructure
+    case unsupportedVersion(Int)
     case invalidField(world: Int, field: String, expected: String)
 
     public var errorDescription: String? {
@@ -23,6 +24,8 @@ public enum SubsectorImportError: LocalizedError {
             return "Cannot read \(path): \(underlying.localizedDescription)"
         case let .invalidJSON(underlying):
             return "Invalid JSON: \(underlying.localizedDescription)"
+        case let .unsupportedVersion(version):
+            return "Unsupported subsector format version \(version)."
         case .invalidStructure:
             return "Expected a subsector array of world objects."
         case let .invalidField(world, field, expected):
@@ -67,7 +70,7 @@ public class Subsector: CustomStringConvertible {
     
     var json: String {
         do {
-            return String(decoding: try SubsectorDocument(planets: planets).encoded(), as: UTF8.self)
+            return String(decoding: try SubsectorDocument(name: name, planets: planets).encoded(), as: UTF8.self)
         } catch {
             // Preserve the legacy non-throwing representation.
             preconditionFailure("Cannot encode subsector: \(error)")
@@ -131,7 +134,7 @@ public class Subsector: CustomStringConvertible {
         do {
             let expandedFilename = NSString(string: filename).expandingTildeInPath
             print("Writing JSON to \(expandedFilename)")
-            try SubsectorDocument(planets: planets).encoded().write(
+            try SubsectorDocument(name: name, planets: planets).encoded().write(
                 to: URL(fileURLWithPath: expandedFilename), options: .atomic
             )
         } catch {
@@ -163,12 +166,14 @@ public class Subsector: CustomStringConvertible {
             throw SubsectorImportError.unreadableFile(path: path, underlying: error)
         }
         let document = try SubsectorDocument.decode(data)
+        name = document.name
         planets = document.subsector.map { $0.makePlanet() }
     }
 
     public init(jsonFilename: String) {
         do {
             let imported = try Subsector(validatingJSONFile: jsonFilename)
+            name = imported.name
             planets = imported.planets
         } catch {
             print("Error parsing JSON data \(error.localizedDescription)")
