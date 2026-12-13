@@ -1,0 +1,84 @@
+import Foundation
+import XCTest
+@testable import StarSystemsCommon
+
+final class SubsectorJSONTests: XCTestCase {
+    private func records(in subsector: Subsector) throws -> [[String: Any]] {
+        let data = Data(subsector.json.utf8)
+        let root = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        return try XCTUnwrap(root["subsector"] as? [[String: Any]])
+    }
+
+    func testEmptySubsectorExportsValidJSON() throws {
+        let subsector = Subsector(density: 0)
+        XCTAssertTrue(try records(in: subsector).isEmpty)
+    }
+
+    func testFullDensityExportsAllWorlds() throws {
+        let subsector = Subsector(density: 6)
+        let worlds = try records(in: subsector)
+        XCTAssertEqual(worlds.count, 80)
+        let coordinates = try worlds.map { world -> String in
+            let coords = try XCTUnwrap(world["coords"] as? [String: Int])
+            let x = try XCTUnwrap(coords["x"])
+            let y = try XCTUnwrap(coords["y"])
+            XCTAssertTrue((1...8).contains(x))
+            XCTAssertTrue((1...10).contains(y))
+            return "\(x),\(y)"
+        }
+        XCTAssertEqual(Set(coordinates).count, 80)
+    }
+
+    func testHexadecimalCharacteristicsAndEscapedName() throws {
+        let planet = Planet(upp: "C57A655-B", scoutBase: true,
+                            navalBase: false, gasGiant: true)
+        planet.name = "Azeho \"Prime\" \\"
+        planet.coordinateX = 1
+        planet.coordinateY = 1
+        let subsector = Subsector(density: 0)
+        subsector.planets = [planet]
+
+        let world = try XCTUnwrap(try records(in: subsector).first)
+        XCTAssertEqual(world["name"] as? String, planet.name)
+        XCTAssertEqual(world["starport"] as? String, "C")
+        XCTAssertEqual(world["size"] as? String, "5")
+        XCTAssertEqual(world["atm"] as? String, "7")
+        XCTAssertEqual(world["hyd"] as? String, "A")
+        XCTAssertEqual(world["pop"] as? String, "6")
+        XCTAssertEqual(world["gov"] as? String, "5")
+        XCTAssertEqual(world["law"] as? String, "5")
+        XCTAssertEqual(world["tech"] as? String, "B")
+        XCTAssertEqual(world["naval"] as? Bool, false)
+        XCTAssertEqual(world["scout"] as? Bool, true)
+        XCTAssertEqual(world["gas"] as? Bool, true)
+    }
+
+    func testImportPreservesBaseFlags() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory,
+                                                withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("subsector.json")
+        let json = """
+        {"subsector":[{"name":"Azeho","coords":{"x":1,"y":1},
+        "starport":"C","size":"5","atm":"7","hyd":"A","pop":"6",
+        "gov":"5","law":"5","tech":"B","naval":false,"scout":true,
+        "gas":true,"trade":"Ni, Wa","fac":""}]}
+        """
+        try json.write(to: file, atomically: true, encoding: .utf8)
+        let subsector = Subsector(jsonFilename: file.path)
+        let planet = try XCTUnwrap(subsector.planets.first)
+        XCTAssertEqual(subsector.planets.count, 1)
+        XCTAssertEqual(planet.name, "Azeho")
+        XCTAssertEqual(planet.coordinateX, 1)
+        XCTAssertEqual(planet.coordinateY, 1)
+        XCTAssertEqual(planet.hydrographics, "A")
+        XCTAssertEqual(planet.technologicalLevel, "B")
+        XCTAssertFalse(planet.bases.contains(.navalBase))
+        XCTAssertTrue(planet.bases.contains(.scoutBase))
+        XCTAssertTrue(planet.gasGiant)
+    }
+}
