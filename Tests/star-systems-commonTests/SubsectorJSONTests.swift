@@ -81,4 +81,37 @@ final class SubsectorJSONTests: XCTestCase {
         XCTAssertTrue(planet.bases.contains(.scoutBase))
         XCTAssertTrue(planet.gasGiant)
     }
+
+    func testFullSubsectorRoundTrip() throws {
+        let original = Subsector(density: 6)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory,
+                                                withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("subsector.json")
+        original.writeJson(file.path)
+        let restored = Subsector(jsonFilename: file.path)
+        XCTAssertEqual(original.planets.count, 80)
+        XCTAssertEqual(restored.planets.count, original.planets.count)
+        for (expected, actual) in zip(original.planets, restored.planets) {
+            let context = "World at \(expected.coordinateX),\(expected.coordinateY)"
+            XCTAssertEqual(actual.name, expected.name, context)
+            XCTAssertEqual(actual.coordinateX, expected.coordinateX, context)
+            XCTAssertEqual(actual.coordinateY, expected.coordinateY, context)
+            XCTAssertEqual(actual.starport, expected.starport, context)
+            XCTAssertEqual(actual.size, expected.size, context)
+            XCTAssertEqual(actual.atmosphere, expected.atmosphere, context)
+            XCTAssertEqual(actual.hydrographics, expected.hydrographics, context)
+            XCTAssertEqual(actual.population, expected.population, context)
+            XCTAssertEqual(actual.government, expected.government, context)
+            XCTAssertEqual(actual.lawLevel, expected.lawLevel, context)
+            XCTAssertEqual(actual.technologicalLevel, expected.technologicalLevel, context)
+            XCTAssertEqual(actual.bases.contains(.navalBase),
+                           expected.bases.contains(.navalBase), context)
+            XCTAssertEqual(actual.bases.contains(.scoutBase),
+                           expected.bases.contains(.scoutBase), context)
+            XCTAssertEqual(actual.gasGiant, expected.gasGiant, context)
+        }
+    }
 }
