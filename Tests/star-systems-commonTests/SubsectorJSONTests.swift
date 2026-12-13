@@ -188,4 +188,35 @@ final class SubsectorJSONTests: XCTestCase {
             }
         }
     }
+
+    func testLegacyIntegerSizesDecode() throws {
+        for (size, expected) in [(-2, "R"), (-1, "S"), (5, "5"), (10, "A")] {
+            let world: [String: Any] = [
+                "name": "Legacy", "starport": "C", "size": size,
+                "atm": "7", "hyd": "A", "pop": "6", "gov": "5",
+                "law": "5", "tech": "B", "naval": true, "scout": false,
+                "gas": false, "coords": ["x": 1, "y": 1]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: ["subsector": [world]])
+            try withJSONFile(String(decoding: data, as: UTF8.self)) { path in
+                let imported = try Subsector(validatingJSONFile: path)
+                let planet = try XCTUnwrap(imported.planets.first)
+                XCTAssertEqual(planet.size, expected)
+                XCTAssertTrue(planet.bases.contains(.navalBase))
+                XCTAssertFalse(planet.bases.contains(.scoutBase))
+                XCTAssertFalse(planet.gasGiant)
+                let exported = try XCTUnwrap(try records(in: imported).first)
+                XCTAssertEqual(exported["size"] as? String, expected)
+            }
+        }
+    }
+
+    func testCodablePreservesExportedFieldNames() throws {
+        let original = Subsector(density: 6)
+        let world = try XCTUnwrap(try records(in: original).first)
+        XCTAssertEqual(Set(world.keys), Set([
+            "name", "coords", "starport", "size", "atm", "hyd", "pop",
+            "gov", "law", "tech", "naval", "scout", "gas", "trade", "fac"
+        ]))
+    }
 }
