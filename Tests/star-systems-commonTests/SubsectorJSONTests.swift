@@ -219,4 +219,69 @@ final class SubsectorJSONTests: XCTestCase {
             "gov", "law", "tech", "naval", "scout", "gas", "trade", "fac"
         ]))
     }
+
+    func testVersionOneExportMetadata() throws {
+        let original = Subsector(density: 0)
+        original.name = "Regina"
+        let root = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(original.json.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(root["formatVersion"] as? Int, 1)
+        XCTAssertEqual(root["name"] as? String, "Regina")
+    }
+
+    func testSubsectorNameRoundTrip() throws {
+        let original = Subsector(density: 6)
+        original.name = "Regina \"Prime\" — Étoile"
+        try withJSONFile("") { path in
+            original.writeJson(path)
+            let restored = try Subsector(validatingJSONFile: path)
+            XCTAssertEqual(restored.name, original.name)
+            XCTAssertEqual(restored.planets.count, 80)
+            XCTAssertEqual(Subsector(jsonFilename: path).name, original.name)
+        }
+    }
+
+    func testUnversionedDocumentUpgradesOnExport() throws {
+        try withJSONFile("{\"subsector\":[]}") { path in
+            let restored = try Subsector(validatingJSONFile: path)
+            XCTAssertEqual(restored.name, "")
+            let root = try XCTUnwrap(
+                try JSONSerialization.jsonObject(with: Data(restored.json.utf8)) as? [String: Any]
+            )
+            XCTAssertEqual(root["formatVersion"] as? Int, 1)
+            XCTAssertEqual(root["name"] as? String, "")
+        }
+    }
+
+    func testUnsupportedDocumentVersionsThrow() throws {
+        for version in [-1, 0, 2, 99] {
+            try withJSONFile("{\"formatVersion\":\(version)}") { path in
+                XCTAssertThrowsError(try Subsector(validatingJSONFile: path)) { error in
+                    guard case let SubsectorImportError.unsupportedVersion(actual) = error else {
+                        return XCTFail("Unexpected error: \(error)")
+                    }
+                    XCTAssertEqual(actual, version)
+                }
+            }
+        }
+    }
+
+    func testInvalidVersionOneMetadataThrows() throws {
+        for json in [
+            "{\"formatVersion\":null,\"name\":\"Regina\",\"subsector\":[]}",
+            "{\"formatVersion\":\"1\",\"name\":\"Regina\",\"subsector\":[]}",
+            "{\"formatVersion\":true,\"name\":\"Regina\",\"subsector\":[]}",
+            "{\"formatVersion\":1,\"subsector\":[]}",
+            "{\"formatVersion\":1,\"name\":42,\"subsector\":[]}"
+        ] {
+            try withJSONFile(json) { path in
+                XCTAssertThrowsError(try Subsector(validatingJSONFile: path)) { error in
+                    guard case SubsectorImportError.invalidStructure = error else {
+                        return XCTFail("Unexpected error: \(error)")
+                    }
+                }
+            }
+        }
+    }
 }
