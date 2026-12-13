@@ -557,8 +557,8 @@ public class Planet: Satellite, CustomStringConvertible {
         government = (fromJSON["\(JsonLabels.gov)"] as? String)!
         lawLevel = (fromJSON["\(JsonLabels.law)"] as? String)!
         technologicalLevel = (fromJSON["\(JsonLabels.tech)"] as? String)!
-        if (fromJSON["\(JsonLabels.naval)"] as? Bool) != nil { bases.insert(.navalBase) }
-        if (fromJSON["\(JsonLabels.scout)"] as? Bool) != nil { bases.insert(.scoutBase) }
+        if (fromJSON["\(JsonLabels.naval)"] as? Bool) == true { bases.insert(.navalBase) }
+        if (fromJSON["\(JsonLabels.scout)"] as? Bool) == true { bases.insert(.scoutBase) }
         gasGiant = (fromJSON["\(JsonLabels.gas)"] as? Bool)!
         let coord = (fromJSON["\(JsonLabels.coords)"] as? [String: Int])!
         coordinateX = coord["x"]!
